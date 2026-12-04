@@ -1,0 +1,3 @@
+import {connectDB} from "@/lib/db";import Customer from "@/models/Customer";import {ok,fail} from "@/lib/http";import {cleanText,validPhone} from "@/lib/validators";
+export async function GET(){try{await connectDB();return ok(await Customer.find().sort({name:1}).limit(500).lean())}catch(e){return fail(e,500)}}
+export async function POST(req){try{await connectDB();const b=await req.json();const name=cleanText(b.name);const phone=cleanText(b.phone,18);if(!name||!validPhone(phone))throw Error('Enter a customer name and valid phone number');return ok(await Customer.create({name,phone,address:cleanText(b.address,300)}),201)}catch(e){return fail(e,400)}}

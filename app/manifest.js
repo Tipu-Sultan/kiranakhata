@@ -1,0 +1,1 @@
+export default function manifest(){return {name:"Kirana Khata - Billing & Udhaar",short_name:"Kirana Khata",description:"Kirana store POS and customer ledger",start_url:"/",scope:"/",display:"standalone",background_color:"#f5f7f4",theme_color:"#16794b",orientation:"any",icons:[{src:"/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any maskable"}]}}
