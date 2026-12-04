@@ -1,33 +1,14 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { BrowserMultiFormatReader } from "@zxing/browser";
-import { Camera, CameraOff } from "lucide-react";
-export default function Scanner({onScan}) {
- const videoRef=useRef(null),readerRef=useRef(null),controlsRef=useRef(null),streamRef=useRef(null),mountedRef=useRef(true),busyRef=useRef(false),generationRef=useRef(0);
- const [active,setActive]=useState(false),[error,setError]=useState("");
- const releaseCamera=useCallback(()=>{
-   generationRef.current+=1;
-   try{controlsRef.current?.stop()}catch{}
-   controlsRef.current=null;
-   try{readerRef.current?.reset()}catch{}
-   readerRef.current=null;
-   const video=videoRef.current;
-   const stream=streamRef.current||video?.srcObject;
-   if(stream?.getTracks)stream.getTracks().forEach(track=>{try{track.stop()}catch{}});
-   streamRef.current=null;
-   if(video){try{video.pause()}catch{};video.srcObject=null;}
-   busyRef.current=false;
-   if(mountedRef.current)setActive(false);
- },[]);
+import {useCallback,useEffect,useRef,useState} from "react";
+import {BrowserMultiFormatReader} from "@zxing/browser";
+import {Camera,CameraOff,ScanLine,Keyboard,AlertCircle} from "lucide-react";
+export default function Scanner({onScan}){
+ const videoRef=useRef(null),readerRef=useRef(null),controlsRef=useRef(null),streamRef=useRef(null),mountedRef=useRef(false),busyRef=useRef(false),generationRef=useRef(0),hardwareRef=useRef("");
+ const [active,setActive]=useState(false),[starting,setStarting]=useState(false),[error,setError]=useState(""),[hardware,setHardware]=useState("");
+ const releaseCamera=useCallback(()=>{generationRef.current++;try{controlsRef.current?.stop()}catch{}controlsRef.current=null;try{readerRef.current?.reset()}catch{}readerRef.current=null;const video=videoRef.current;[streamRef.current,video?.srcObject].filter(Boolean).forEach(s=>{try{s.getTracks?.().forEach(t=>t.stop())}catch{}});streamRef.current=null;if(video){try{video.pause()}catch{}video.srcObject=null;video.removeAttribute("src")}busyRef.current=false;if(mountedRef.current){setActive(false);setStarting(false)}},[]);
  useEffect(()=>{mountedRef.current=true;const visibility=()=>{if(document.hidden)releaseCamera()};document.addEventListener("visibilitychange",visibility);return()=>{mountedRef.current=false;document.removeEventListener("visibilitychange",visibility);releaseCamera()}},[releaseCamera]);
- async function start(){setError("");if(!navigator.mediaDevices?.getUserMedia){setError("Camera access is unavailable. Use a USB/Bluetooth scanner or enter the barcode.");return}
-  const generation=++generationRef.current;
-  try{
-   const reader=new BrowserMultiFormatReader();readerRef.current=reader;setActive(true);
-   const controls=await reader.decodeFromVideoDevice(undefined,videoRef.current,(result)=>{if(result&&!busyRef.current){busyRef.current=true;const text=result.getText();releaseCamera();Promise.resolve(onScan?.(text)).catch(e=>{if(mountedRef.current)setError(e?.message||"Could not process scanned code")})}});
-   if(!mountedRef.current||generation!==generationRef.current){try{controls.stop()}catch{};const stream=videoRef.current?.srcObject;if(stream?.getTracks)stream.getTracks().forEach(t=>t.stop());return;}
-   controlsRef.current=controls;streamRef.current=videoRef.current?.srcObject||null;
-  }catch(e){releaseCamera();if(mountedRef.current)setError(e?.message||"Camera unavailable. Check browser permission or use a hardware scanner.");}
- }
- return <div className="panel p-4"><div className="flex items-center justify-between gap-3"><div><b>Barcode / QR scanner</b><p className="text-xs muted mt-1">Camera scan or USB/Bluetooth scanner input</p></div><button type="button" className="btn btn-soft" onClick={active?releaseCamera:start}>{active?<><CameraOff size={16}/> Stop camera</>:<><Camera size={16}/> Start scan</>}</button></div>{active&&<video ref={videoRef} className="w-full mt-3 rounded-xl bg-black max-h-56 object-cover" muted playsInline autoPlay/>}{error&&<p role="alert" className="text-xs text-red-600 mt-2">{error}</p>}</div>
+ const handleScan=useCallback(async code=>{const value=String(code||"").trim();if(!value||busyRef.current)return;busyRef.current=true;releaseCamera();try{await onScan?.(value)}catch(e){if(mountedRef.current)setError(e?.message||"Could not process scanned code")}finally{busyRef.current=false}},[onScan,releaseCamera]);
+ async function start(){setError("");if(!navigator.mediaDevices?.getUserMedia){setError("Camera access is unavailable. Use a hardware scanner or enter the barcode below.");return}releaseCamera();const generation=++generationRef.current;setStarting(true);setActive(true);let stream=null;try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}}});if(!mountedRef.current||generation!==generationRef.current){stream.getTracks().forEach(t=>t.stop());return}streamRef.current=stream;const video=videoRef.current;if(!video)throw new Error("Camera preview is not ready");video.srcObject=stream;video.muted=true;video.playsInline=true;await video.play();const reader=new BrowserMultiFormatReader();readerRef.current=reader;const controls=await reader.decodeFromStream(stream,video,(result)=>{if(result&&!busyRef.current)handleScan(result.getText())});if(!mountedRef.current||generation!==generationRef.current){try{controls.stop()}catch{}stream.getTracks().forEach(t=>t.stop());return}controlsRef.current=controls;if(mountedRef.current)setStarting(false)}catch(e){if(stream)stream.getTracks().forEach(t=>{try{t.stop()}catch{}});releaseCamera();if(mountedRef.current)setError(e?.name==="NotAllowedError"?"Camera permission was denied. Allow camera access in browser settings.":e?.name==="NotFoundError"?"No camera was found on this device.":e?.message||"Camera unavailable. Check permissions or use a hardware scanner.")}}
+ function submitHardware(e){e.preventDefault();const v=hardwareRef.current.trim();if(v){hardwareRef.current="";setHardware("");handleScan(v)}}
+ return <section className="panel scanner-card p-4"><div className="flex items-center justify-between gap-3"><div className="min-w-0"><div className="flex items-center gap-2"><span className="scanner-icon"><ScanLine size={17}/></span><b>Barcode / QR scanner</b></div><p className="text-xs muted mt-1">Camera scan or USB / Bluetooth scanner</p></div><button type="button" className={`btn ${active?"btn-plain":"btn-primary"} shrink-0`} onClick={active?releaseCamera:start} disabled={starting}>{active?<><CameraOff size={16}/> Stop</>:<><Camera size={16}/>{starting?"Starting…":"Start scan"}</>}</button></div>{active&&<div className="scanner-viewport mt-3"><video ref={videoRef} className="scanner-video" muted playsInline autoPlay/>{starting&&<div className="scanner-overlay"><span className="scanner-spinner"/><b>Connecting to camera…</b><span>Allow camera access if prompted</span></div>}<div className="scan-frame"><i/><i/><i/><i/></div><div className="scanner-live"><span/> CAMERA ACTIVE · ALIGN BARCODE</div></div>}{error&&<div role="alert" className="scanner-error mt-3"><AlertCircle size={16}/><span>{error}</span></div>}<form onSubmit={submitHardware} className="scanner-hardware mt-3"><Keyboard size={16} className="muted shrink-0"/><input aria-label="Hardware scanner barcode input" className="scanner-input" placeholder="Hardware scanner / enter barcode…" value={hardware} onChange={e=>{hardwareRef.current=e.target.value;setHardware(e.target.value)}}/><button className="btn btn-soft" type="submit" disabled={!hardware.trim()}>Add</button></form></section>
 }
